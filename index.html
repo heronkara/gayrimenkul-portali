@@ -1,0 +1,497 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Gayrimenkul & Kentsel Donusum Portali - Kadikoy</title>
+<meta name="description" content="Kadikoy bolgesinde kentsel donusum ve gayrimenkul gelistirme analiz araci. Imar hesaplama, finansal analiz, risk matrisi.">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.9/babel.min.js"></script>
+<script src="https://cdn.tailwindcss.com"></script>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+body{margin:0;font-family:system-ui,-apple-system,sans-serif}
+.leaflet-container{font-family:inherit}
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const {useState,useEffect,useRef} = React;
+
+const TABS=["Ozet","Donusum","Imar","Finans","Risk","Checklist","Timeline","Sorular","Kaynaklar"];
+
+const defaultBina={
+  mahalle:"Caferaga",arsaM2:400,mevcutKat:5,mevcutDaireSayisi:10,
+  mevcutDaireOrtM2:100,mevcutToplamM2:1000,binaYasi:40,
+  taks:0.40,kaks:2.07,yeniKatSayisi:7,
+  insaatKalitesi:"orta",kullanimTuru:"konut",
+  lat:40.9903,lng:29.0234,katKarsilamaOrani:50,kiraYardimi:15000,kiraSuresi:24,
+  teklifler:[
+    {ad:"Muteahhit A",oran:45,ekM2:10,kiraSure:20,kiraAy:12000},
+    {ad:"Muteahhit B",oran:50,ekM2:5,kiraSure:24,kiraAy:15000},
+    {ad:"Muteahhit C",oran:55,ekM2:15,kiraSure:30,kiraAy:18000},
+  ]
+};
+
+const MAH={
+  "Caferaga":{lat:40.9903,lng:29.0234,m2:88396,src:"Emlakjet 03/2026"},
+  "Osmanaga":{lat:40.9912,lng:29.0276,m2:95000,src:"Emlakjet tahmini"},
+  "Rasimpasa":{lat:40.9935,lng:29.0185,m2:92000,src:"Emlakjet tahmini"},
+  "Moda":{lat:40.9856,lng:29.0256,m2:105000,src:"Hepsiemlak tahmini"},
+  "Fenerbahce":{lat:40.9712,lng:29.0365,m2:194337,src:"Emlakjet 03/2026"},
+  "Caddebostan":{lat:40.9634,lng:29.0567,m2:200000,src:"Emlakjet en pahali"},
+  "Suadiye":{lat:40.9567,lng:29.0634,m2:165493,src:"Emlakjet 03/2026"},
+  "Bostanci":{lat:40.9512,lng:29.0876,m2:116726,src:"Emlakjet 03/2026"},
+  "Erenkoy":{lat:40.9623,lng:29.0712,m2:154769,src:"Emlakjet 02/2026"},
+  "Goztepe":{lat:40.9734,lng:29.0523,m2:115000,src:"Emlakjet tahmini"},
+  "Sahrayicedit":{lat:40.9789,lng:29.0612,m2:102063,src:"Emlakjet 03/2026"},
+  "Kozyatagi":{lat:40.9756,lng:29.0789,m2:130790,src:"Emlakjet 03/2026"},
+  "Fikirtepe":{lat:40.9845,lng:29.0456,m2:90000,src:"Emlakjet tahmini"},
+  "Hasanpasa":{lat:40.9878,lng:29.0345,m2:80000,src:"Emlakjet en ucuz"},
+  "Acibadem":{lat:40.9923,lng:29.0123,m2:125000,src:"Hepsiemlak tahmini"},
+  "Kosuyolu":{lat:40.9956,lng:29.0089,m2:118000,src:"Hepsiemlak tahmini"},
+  "Merdivenkoy":{lat:40.9812,lng:29.0567,m2:95000,src:"Emlakjet tahmini"},
+  "Dumlupinar":{lat:40.9778,lng:29.0489,m2:100000,src:"Emlakjet tahmini"},
+  "Zuhtupasa":{lat:40.9689,lng:29.0412,m2:120000,src:"Emlakjet tahmini"},
+  "19Mayis":{lat:40.9745,lng:29.0378,m2:125000,src:"Emlakjet tahmini"}
+};
+
+const INS={dusuk:19000,orta:26000,yuksek:34000};
+
+function fmt(n){
+  if(n>=1e9) return (n/1e9).toFixed(1)+" Milyar TL";
+  if(n>=1e6) return (n/1e6).toFixed(1)+"M TL";
+  if(n>=1e3) return Math.round(n/1e3)+"K TL";
+  return Math.round(n).toLocaleString("tr-TR")+" TL";
+}
+
+function Badge({color,children}){
+  var cls={green:"bg-emerald-100 text-emerald-800",yellow:"bg-amber-100 text-amber-800",red:"bg-red-100 text-red-800",blue:"bg-blue-100 text-blue-800",gray:"bg-gray-100 text-gray-700",purple:"bg-purple-100 text-purple-800"};
+  return <span className={"inline-block px-2 py-0.5 rounded-full text-xs font-semibold "+(cls[color]||cls.gray)}>{children}</span>;
+}
+
+function Card({title,children,className}){
+  return (
+    <div className={"bg-white rounded-xl border border-gray-200 shadow-sm "+(className||"")}>
+      {title && <div className="px-4 py-2.5 border-b border-gray-100 font-semibold text-gray-800 text-sm">{title}</div>}
+      <div className="p-4">{children}</div>
+    </div>
+  );
+}
+
+function Gauge({value}){
+  var p=(value/10)*100;
+  var c=value>=7?"#10b981":value>=4?"#f59e0b":"#ef4444";
+  return (
+    <div className="flex flex-col items-center">
+      <div className="relative w-20 h-20">
+        <svg viewBox="0 0 36 36" className="w-full h-full">
+          <path d="M18 2.0845a15.9155 15.9155 0 010 31.831 15.9155 15.9155 0 010-31.831" fill="none" stroke="#e5e7eb" strokeWidth="3"/>
+          <path d="M18 2.0845a15.9155 15.9155 0 010 31.831 15.9155 15.9155 0 010-31.831" fill="none" stroke={c} strokeWidth="3" strokeDasharray={p+",100"} strokeLinecap="round"/>
+        </svg>
+        <div className="absolute inset-0 flex items-center justify-center">
+          <span className="text-2xl font-bold" style={{color:c}}>{value}</span>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function StatBox({label,value,sub,color}){
+  return (
+    <div className="bg-gray-50 rounded-lg p-2.5">
+      <div className="text-xs text-gray-500">{label}</div>
+      <div className={"font-bold text-sm "+(color||"text-gray-800")}>{value}</div>
+      {sub && <div className="text-xs text-gray-400">{sub}</div>}
+    </div>
+  );
+}
+
+function Inp({label,value,onChange,type,options,suffix}){
+  return (
+    <div className="flex flex-col gap-0.5">
+      <label className="text-xs font-medium text-gray-500">{label}</label>
+      {options ? (
+        <select value={value} onChange={function(e){onChange(e.target.value)}} className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm bg-white focus:ring-2 focus:ring-indigo-300 outline-none">
+          {options.map(function(o){return <option key={o.v} value={o.v}>{o.l}</option>})}
+        </select>
+      ) : (
+        <div className="relative">
+          <input type={type||"number"} value={value} onChange={function(e){onChange(e.target.value)}} className="border border-gray-300 rounded-lg px-2 py-1.5 text-sm w-full focus:ring-2 focus:ring-indigo-300 outline-none" step="any"/>
+          {suffix && <span className="absolute right-2 top-1.5 text-xs text-gray-400">{suffix}</span>}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MapComp({form,setForm}){
+  var ref=useRef(null),mapR=useRef(null),mkR=useRef(null);
+  useEffect(function(){
+    if(!ref.current||mapR.current) return;
+    var m=L.map(ref.current).setView([form.lat,form.lng],14);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",{attribution:"OSM",maxZoom:19}).addTo(m);
+    var mk=L.marker([form.lat,form.lng],{draggable:true}).addTo(m);
+    mk.bindPopup("<b>"+form.mahalle+"</b>").openPopup();
+    function findM(ll){var cl=null,md=Infinity;Object.entries(MAH).forEach(function(e){var dist=Math.sqrt(Math.pow(ll.lat-e[1].lat,2)+Math.pow(ll.lng-e[1].lng,2));if(dist<md){md=dist;cl=e[0];}});return cl;}
+    mk.on("dragend",function(){var p=mk.getLatLng();var c=findM(p);if(c)setForm(function(prev){return Object.assign({},prev,{mahalle:c,lat:p.lat,lng:p.lng})});});
+    m.on("click",function(e){mk.setLatLng(e.latlng);var c=findM(e.latlng);if(c)setForm(function(prev){return Object.assign({},prev,{mahalle:c,lat:e.latlng.lat,lng:e.latlng.lng})});});
+    mapR.current=m;mkR.current=mk;
+    return function(){if(mapR.current){mapR.current.remove();mapR.current=null;}};
+  },[]);
+  useEffect(function(){
+    if(mkR.current&&mapR.current){mkR.current.setLatLng([form.lat,form.lng]);mkR.current.bindPopup("<b>"+form.mahalle+"</b>").openPopup();mapR.current.setView([form.lat,form.lng],15);}
+  },[form.mahalle]);
+  return <div ref={ref} style={{height:250,borderRadius:12,overflow:"hidden",border:"2px solid #e5e7eb"}}/>;
+}
+
+function calc(f){
+  var a=+f.arsaM2,k=+f.kaks,t=+f.taks;
+  var mevcutTop=+f.mevcutToplamM2;
+  var yeniTopBrut=a*k, yeniTopNet=yeniTopBrut*0.80, taban=a*t;
+  var fark=yeniTopNet-mevcutTop;
+  var farkPct=mevcutTop>0?((fark/mevcutTop)*100).toFixed(1):0;
+  var dOrt=f.kullanimTuru==="konut"?110:80;
+  var yeniDaireSayisi=Math.floor(yeniTopNet/dOrt);
+  var m2S=(MAH[f.mahalle]||{m2:116222}).m2;
+  var mevcutDegerM2=m2S*0.55;
+  var iM2=INS[f.insaatKalitesi];
+  var kkO=+f.katKarsilamaOrani/100;
+  var malikM2=yeniTopNet*kkO, mutM2=yeniTopNet*(1-kkO);
+  var malikDaireSayisi=Math.floor(malikM2/dOrt), mutDaireSayisi=Math.floor(mutM2/dOrt);
+  var malikBirimM2=+f.mevcutDaireSayisi>0?malikM2/+f.mevcutDaireSayisi:0;
+  var eskiBirimM2=+f.mevcutDaireOrtM2;
+  var daireM2Degisim=malikBirimM2-eskiBirimM2;
+  var daireM2DegisimPct=eskiBirimM2>0?((daireM2Degisim/eskiBirimM2)*100).toFixed(1):0;
+  var mutIns=yeniTopBrut*iM2, mutYik=a*1500, mutProj=yeniTopBrut*2500, mutRuh=yeniTopBrut*800;
+  var mutKira=+f.mevcutDaireSayisi*(+f.kiraYardimi)*(+f.kiraSuresi);
+  var mutTop=mutIns+mutYik+mutProj+mutRuh+mutKira;
+  var mutSatis=mutM2*m2S, mutKar=mutSatis-mutTop;
+  var mutROI=mutTop>0?((mutKar/mutTop)*100).toFixed(1):0;
+  var malikEski=mevcutTop*mevcutDegerM2, malikYeni=malikM2*m2S;
+  var malikKaz=malikYeni-malikEski;
+  var malikKazPct=malikEski>0?((malikKaz/malikEski)*100).toFixed(1):0;
+  var skor=5;
+  if(+mutROI>25)skor+=2;else if(+mutROI>10)skor+=1;else if(+mutROI<0)skor-=2;
+  if(+f.binaYasi>30)skor+=1;if(k>=2)skor+=1;if(+farkPct>30)skor+=1;
+  skor=Math.min(10,Math.max(1,Math.round(skor)));
+  return {yeniTopBrut:yeniTopBrut,yeniTopNet:yeniTopNet,taban:taban,fark:fark,farkPct:farkPct,yeniDaireSayisi:yeniDaireSayisi,m2S:m2S,mevcutDegerM2:mevcutDegerM2,iM2:iM2,malikM2:malikM2,mutM2:mutM2,malikDaireSayisi:malikDaireSayisi,mutDaireSayisi:mutDaireSayisi,malikBirimM2:malikBirimM2,daireM2Degisim:daireM2Degisim,daireM2DegisimPct:daireM2DegisimPct,mutIns:mutIns,mutYik:mutYik,mutProj:mutProj,mutRuh:mutRuh,mutKira:mutKira,mutTop:mutTop,mutSatis:mutSatis,mutKar:mutKar,mutROI:mutROI,malikEski:malikEski,malikYeni:malikYeni,malikKaz:malikKaz,malikKazPct:malikKazPct,skor:skor,dOrt:dOrt};
+}
+
+function App(){
+  var s=useState;
+  var [tab,setTab]=s(0),[f,setF]=s(defaultBina),[showMap,setShowMap]=s(false);
+  var r=calc(f);
+  var mahOpts=Object.keys(MAH).map(function(m){return{v:m,l:m}});
+
+  function upd(k,v){
+    setF(function(prev){
+      var n=Object.assign({},prev);n[k]=v;
+      if(k==="mahalle"&&MAH[v]){n.lat=MAH[v].lat;n.lng=MAH[v].lng;}
+      if(k==="mevcutDaireSayisi"||k==="mevcutDaireOrtM2"){
+        var dk=k==="mevcutDaireSayisi"?+v:+n.mevcutDaireSayisi;
+        var dm=k==="mevcutDaireOrtM2"?+v:+n.mevcutDaireOrtM2;
+        n.mevcutToplamM2=dk*dm;
+      }
+      return n;
+    });
+  }
+  function updT(i,k,v){
+    setF(function(prev){var t=prev.teklifler.slice();t[i]=Object.assign({},t[i]);t[i][k]=v;return Object.assign({},prev,{teklifler:t})});
+  }
+
+  var Row=function({l,v,c}){return <div className="flex justify-between"><span className="text-gray-500">{l}</span><span className={"font-semibold "+(c||"")}>{v}</span></div>};
+
+  return (
+    <div className="min-h-screen bg-gradient-to-br from-slate-50 to-indigo-50 p-2 sm:p-3">
+      <div className="max-w-5xl mx-auto">
+
+        <div className="flex items-center gap-3 mb-3">
+          <div className="w-9 h-9 bg-indigo-600 rounded-xl flex items-center justify-center text-white text-lg font-bold">K</div>
+          <div>
+            <h1 className="text-base font-bold text-gray-900">Gayrimenkul & Kentsel Donusum</h1>
+            <p className="text-xs text-gray-500">Kadikoy - Cift Tarafli Analiz - v3</p>
+          </div>
+          <button onClick={function(){setShowMap(function(m){return!m})}} className={"ml-auto px-3 py-1.5 rounded-lg text-xs font-medium "+(showMap?"bg-indigo-600 text-white":"bg-white border border-gray-300 text-gray-600")}>
+            {showMap?"Haritayi Gizle":"Haritadan Sec"}
+          </button>
+        </div>
+
+        {showMap && <div className="mb-3"><Card title="Harita - Tikla veya Surukle"><MapComp form={f} setForm={setF}/><p className="text-xs text-gray-400 mt-1">En yakin mahalle otomatik secilir</p></Card></div>}
+
+        <Card className="mb-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-2">
+            <Inp label="Mahalle" value={f.mahalle} onChange={function(v){upd("mahalle",v)}} type="text" options={mahOpts}/>
+            <Inp label="Arsa m2" value={f.arsaM2} onChange={function(v){upd("arsaM2",v)}} suffix="m2"/>
+            <Inp label="Bina Yasi" value={f.binaYasi} onChange={function(v){upd("binaYasi",v)}} suffix="yil"/>
+            <Inp label="Mevcut Kat" value={f.mevcutKat} onChange={function(v){upd("mevcutKat",v)}}/>
+            <Inp label="Mevcut Daire" value={f.mevcutDaireSayisi} onChange={function(v){upd("mevcutDaireSayisi",v)}} suffix="adet"/>
+            <Inp label="Daire Ort m2" value={f.mevcutDaireOrtM2} onChange={function(v){upd("mevcutDaireOrtM2",v)}} suffix="m2"/>
+            <Inp label="TAKS" value={f.taks} onChange={function(v){upd("taks",v)}}/>
+            <Inp label="KAKS (Yeni)" value={f.kaks} onChange={function(v){upd("kaks",v)}}/>
+            <Inp label="Yeni Kat" value={f.yeniKatSayisi} onChange={function(v){upd("yeniKatSayisi",v)}}/>
+            <Inp label="Kalite" value={f.insaatKalitesi} onChange={function(v){upd("insaatKalitesi",v)}} type="text" options={[{v:"dusuk",l:"Ekonomik"},{v:"orta",l:"Orta"},{v:"yuksek",l:"Luks"}]}/>
+          </div>
+          <div className="mt-2 grid grid-cols-3 gap-2">
+            <Inp label="Kat Karsilama %" value={f.katKarsilamaOrani} onChange={function(v){upd("katKarsilamaOrani",v)}} suffix="%"/>
+            <Inp label="Kira Yardimi (aylik)" value={f.kiraYardimi} onChange={function(v){upd("kiraYardimi",v)}} suffix="TL"/>
+            <Inp label="Kira Suresi" value={f.kiraSuresi} onChange={function(v){upd("kiraSuresi",v)}} suffix="ay"/>
+          </div>
+        </Card>
+
+        <div className="flex gap-1 mb-3 bg-white rounded-xl p-1 border border-gray-200 shadow-sm overflow-x-auto">
+          {TABS.map(function(t,i){return <button key={t} onClick={function(){setTab(i)}} className={"px-2 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap "+(tab===i?"bg-indigo-600 text-white shadow":"text-gray-600 hover:bg-gray-100")}>{t}</button>})}
+        </div>
+
+        {/* OZET */}
+        {tab===0 && <div className="space-y-3">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+            <Card className="flex flex-col items-center py-4">
+              <Gauge value={r.skor}/>
+              <div className="mt-2"><Badge color={r.skor>=7?"green":r.skor>=4?"yellow":"red"}>{r.skor>=7?"DONUSUM YAP":r.skor>=4?"SARTLI":"RISKLI"}</Badge></div>
+              <div className="text-xs text-gray-400 mt-1">{f.mahalle} - {f.arsaM2}m2</div>
+            </Card>
+            <Card title="Eski vs Yeni">
+              <div className="space-y-1.5 text-sm">
+                <Row l="Mevcut" v={f.mevcutToplamM2+" m2"}/>
+                <Row l="Yeni (net)" v={r.yeniTopNet.toFixed(0)+" m2"} c="text-indigo-600"/>
+                <Row l="Fark" v={(r.fark>0?"+":"")+r.fark.toFixed(0)+" m2 ("+r.farkPct+"%)"} c={r.fark>=0?"text-emerald-600":"text-red-600"}/>
+                <hr/>
+                <Row l="Eski daire" v={f.mevcutDaireSayisi}/>
+                <Row l="Yeni daire" v={r.yeniDaireSayisi} c="text-indigo-600"/>
+              </div>
+            </Card>
+            <Card title="Paylasim">
+              <div className="space-y-1.5 text-sm">
+                <Row l="Maliklere" v={r.malikM2.toFixed(0)+" m2 (%"+f.katKarsilamaOrani+")"} c="text-emerald-600"/>
+                <Row l="Muteahhide" v={r.mutM2.toFixed(0)+" m2 (%"+(100-f.katKarsilamaOrani)+")"} c="text-amber-600"/>
+                <hr/>
+                <Row l="Malik daire" v={r.malikDaireSayisi}/>
+                <Row l="Mut. daire" v={r.mutDaireSayisi}/>
+              </div>
+            </Card>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+            <Card title="Kat Maliki">
+              <div className="space-y-1.5 text-sm">
+                <Row l="Eski daire ort." v={f.mevcutDaireOrtM2+" m2"}/>
+                <Row l="Yeni daire ort." v={r.malikBirimM2.toFixed(0)+" m2"} c="text-indigo-600"/>
+                <Row l="Degisim" v={(r.daireM2Degisim>0?"+":"")+r.daireM2Degisim.toFixed(0)+" m2 ("+r.daireM2DegisimPct+"%)"} c={r.daireM2Degisim>=0?"text-emerald-600":"text-red-600"}/>
+                <hr/>
+                <Row l="Eski deger" v={fmt(r.malikEski)}/>
+                <Row l="Yeni deger" v={fmt(r.malikYeni)} c="text-emerald-600"/>
+                <Row l="Kazanim" v={fmt(r.malikKaz)+" ("+r.malikKazPct+"%)"} c={r.malikKaz>=0?"text-emerald-700":"text-red-600"}/>
+              </div>
+            </Card>
+            <Card title="Muteahhit">
+              <div className="space-y-1.5 text-sm">
+                <Row l="Insaat maliyeti" v={fmt(r.mutIns)}/>
+                <Row l="Yikim+Proje" v={fmt(r.mutYik+r.mutProj+r.mutRuh)}/>
+                <Row l="Kira yardimi" v={fmt(r.mutKira)}/>
+                <Row l="Toplam maliyet" v={fmt(r.mutTop)} c="font-semibold"/>
+                <Row l="Satis geliri" v={fmt(r.mutSatis)} c="text-emerald-600"/>
+                <Row l="Net kar" v={fmt(r.mutKar)} c={r.mutKar>=0?"text-emerald-600 font-bold":"text-red-600 font-bold"}/>
+                <Row l="ROI" v={"%"+r.mutROI} c="text-indigo-600 font-bold"/>
+              </div>
+            </Card>
+          </div>
+        </div>}
+
+        {/* DONUSUM */}
+        {tab===1 && <div className="space-y-3">
+          <Card title="Mevcut vs Yeni Bina">
+            <div className="grid grid-cols-2 gap-4 mb-4">
+              <div className="bg-red-50 border-2 border-red-200 rounded-xl p-4 text-center">
+                <div className="text-xs text-red-600 font-semibold mb-2">ESKI BINA</div>
+                <div className="text-3xl font-bold text-red-700">{f.mevcutKat} Kat</div>
+                <div className="text-sm text-gray-600 mt-1">{f.mevcutDaireSayisi+" daire, "+f.mevcutDaireOrtM2+"m2"}</div>
+                <div className="text-lg font-semibold text-gray-800 mt-1">{f.mevcutToplamM2} m2</div>
+              </div>
+              <div className="bg-emerald-50 border-2 border-emerald-200 rounded-xl p-4 text-center">
+                <div className="text-xs text-emerald-600 font-semibold mb-2">YENI BINA</div>
+                <div className="text-3xl font-bold text-emerald-700">{f.yeniKatSayisi} Kat</div>
+                <div className="text-sm text-gray-600 mt-1">{r.yeniDaireSayisi+" daire, "+r.dOrt+"m2"}</div>
+                <div className="text-lg font-semibold text-gray-800 mt-1">{r.yeniTopNet.toFixed(0)} m2</div>
+                <div className={"text-sm font-bold mt-1 "+(r.fark>=0?"text-emerald-600":"text-red-600")}>{(r.fark>0?"+":"")+r.fark.toFixed(0)+" m2 ("+r.farkPct+"%)"}</div>
+              </div>
+            </div>
+            {r.fark<0 && <div className="bg-red-50 border border-red-200 rounded-lg p-3 text-sm text-red-800">Dikkat: Yeni imar hakki mevcut binadan kucuk!</div>}
+          </Card>
+          <Card title="Kat Karsiligi Simulatoru">
+            <input type="range" min="30" max="70" value={f.katKarsilamaOrani} onChange={function(e){upd("katKarsilamaOrani",e.target.value)}} className="w-full h-2 bg-gray-200 rounded-lg appearance-none cursor-pointer accent-indigo-600"/>
+            <div className="flex justify-between text-xs text-gray-500 mt-1 mb-3"><span>%30</span><span className="font-bold text-indigo-600">{"%"+f.katKarsilamaOrani+" Malik / %"+(100-f.katKarsilamaOrani)+" Muteahhit"}</span><span>%70</span></div>
+            <div className="grid grid-cols-2 gap-3 text-center">
+              <div className="bg-blue-50 rounded-lg p-3"><div className="text-xs text-gray-500">Malik alir</div><div className="text-lg font-bold text-blue-700">{r.malikM2.toFixed(0)} m2</div><div className="text-xs text-gray-400">{r.malikDaireSayisi} daire</div><div className="text-sm font-semibold text-emerald-600 mt-1">{fmt(r.malikYeni)}</div></div>
+              <div className="bg-amber-50 rounded-lg p-3"><div className="text-xs text-gray-500">Muteahhit alir</div><div className="text-lg font-bold text-amber-700">{r.mutM2.toFixed(0)} m2</div><div className="text-xs text-gray-400">{r.mutDaireSayisi} daire</div><div className={"text-sm font-semibold mt-1 "+(r.mutKar>=0?"text-emerald-600":"text-red-600")}>{"Kar: "+fmt(r.mutKar)}</div></div>
+            </div>
+          </Card>
+          <Card title="Muteahhit Teklif Karsilastirma">
+            <div className="overflow-x-auto"><table className="w-full text-xs">
+              <thead><tr className="text-gray-500 border-b text-left"><th className="pb-2 pr-1">Teklif</th><th className="pb-2 pr-1">Malik%</th><th className="pb-2 pr-1">EkM2</th><th className="pb-2 pr-1">KiraSure</th><th className="pb-2 pr-1">Kira/ay</th><th className="pb-2 pr-1">MalikM2</th><th className="pb-2 pr-1">MalikDeger</th><th className="pb-2">Mut.Kar</th></tr></thead>
+              <tbody>{f.teklifler.map(function(t,i){
+                var mM=r.yeniTopNet*(+t.oran/100);var mmM=r.yeniTopNet*(1-(+t.oran/100));var mD=mM*r.m2S;
+                var mC=r.yeniTopBrut*r.iM2+f.arsaM2*1500+r.yeniTopBrut*3300+(+f.mevcutDaireSayisi*t.kiraAy*t.kiraSure);
+                var mK=mmM*r.m2S-mC;
+                return <tr key={i} className="border-b border-gray-50">
+                  <td className="py-1.5 pr-1"><input value={t.ad} onChange={function(e){updT(i,"ad",e.target.value)}} className="w-20 border rounded px-1 py-0.5 text-xs"/></td>
+                  <td className="py-1.5 pr-1"><input type="number" value={t.oran} onChange={function(e){updT(i,"oran",+e.target.value)}} className="w-12 border rounded px-1 py-0.5 text-xs text-center"/></td>
+                  <td className="py-1.5 pr-1"><input type="number" value={t.ekM2} onChange={function(e){updT(i,"ekM2",+e.target.value)}} className="w-10 border rounded px-1 py-0.5 text-xs text-center"/></td>
+                  <td className="py-1.5 pr-1"><input type="number" value={t.kiraSure} onChange={function(e){updT(i,"kiraSure",+e.target.value)}} className="w-10 border rounded px-1 py-0.5 text-xs text-center"/></td>
+                  <td className="py-1.5 pr-1"><input type="number" value={t.kiraAy} onChange={function(e){updT(i,"kiraAy",+e.target.value)}} className="w-16 border rounded px-1 py-0.5 text-xs"/></td>
+                  <td className="py-1.5 pr-1 font-semibold">{mM.toFixed(0)}</td>
+                  <td className="py-1.5 pr-1 text-emerald-600 font-semibold">{fmt(mD)}</td>
+                  <td className={"py-1.5 font-semibold "+(mK>=0?"text-emerald-600":"text-red-600")}>{fmt(mK)}</td>
+                </tr>})}</tbody>
+            </table></div>
+          </Card>
+        </div>}
+
+        {/* IMAR */}
+        {tab===2 && <div className="space-y-3">
+          <Card title="Imar Hesaplamalari">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <StatBox label="Taban Oturumu" value={r.taban.toFixed(0)+" m2"} sub={f.arsaM2+" x "+f.taks}/>
+              <StatBox label="Yeni Brut" value={r.yeniTopBrut.toFixed(0)+" m2"} sub={f.arsaM2+" x "+f.kaks} color="text-indigo-700"/>
+              <StatBox label="Yeni Net" value={r.yeniTopNet.toFixed(0)+" m2"} sub="Brut x 0.80"/>
+              <StatBox label="Daire" value={r.yeniDaireSayisi+" adet"} sub={r.dOrt+"m2/daire"}/>
+            </div>
+          </Card>
+          <Card title="Emsal Senaryolari">
+            <table className="w-full text-xs"><thead><tr className="text-gray-500 border-b text-left"><th className="pb-1.5 pr-2">Senaryo</th><th className="pb-1.5 pr-2">KAKS</th><th className="pb-1.5 pr-2">Net m2</th><th className="pb-1.5 pr-2">Fark</th><th className="pb-1.5">Malik Payi</th></tr></thead>
+            <tbody>{[{n:"Mevcut",k:+f.kaks},{n:"Dusuk",k:1.5},{n:"Kadikoy 2.07",k:2.07},{n:"Artis 2.50",k:2.5}].map(function(s,i){
+              var net=f.arsaM2*s.k*0.80;var fk=net-f.mevcutToplamM2;
+              return <tr key={i} className={"border-b border-gray-50 "+(i===0?"bg-indigo-50":"")}>
+                <td className="py-1.5 pr-2 font-medium">{s.n}</td><td className="py-1.5 pr-2">{s.k}</td>
+                <td className="py-1.5 pr-2">{net.toFixed(0)}</td>
+                <td className={"py-1.5 pr-2 "+(fk>=0?"text-emerald-600":"text-red-600")}>{(fk>0?"+":"")+fk.toFixed(0)}</td>
+                <td className="py-1.5 font-semibold text-emerald-600">{fmt(net*f.katKarsilamaOrani/100*r.m2S)}</td>
+              </tr>})}</tbody></table>
+          </Card>
+        </div>}
+
+        {/* FINANS */}
+        {tab===3 && <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          <Card title="Malik Mali Tablosu"><div className="space-y-1.5 text-sm">
+            <Row l="Eski deger" v={fmt(r.malikEski)}/><Row l="Yeni deger" v={fmt(r.malikYeni)} c="text-emerald-600"/>
+            <Row l="Kazanim" v={fmt(r.malikKaz)+" ("+r.malikKazPct+"%)"} c={r.malikKaz>=0?"text-emerald-700 font-bold":"text-red-600 font-bold"}/>
+            <hr/><Row l="Kira yardimi toplam" v={fmt(+f.kiraYardimi*+f.kiraSuresi)}/>
+          </div></Card>
+          <Card title="Muteahhit Mali Tablosu"><div className="space-y-1.5 text-sm">
+            <Row l="Insaat" v={fmt(r.mutIns)}/><Row l="Yikim+Proje" v={fmt(r.mutYik+r.mutProj+r.mutRuh)}/>
+            <Row l="Kira yardimi" v={fmt(r.mutKira)}/>
+            <Row l="Toplam maliyet" v={fmt(r.mutTop)} c="font-semibold"/>
+            <Row l="Satis geliri" v={fmt(r.mutSatis)} c="text-emerald-600"/>
+            <Row l="Net kar" v={fmt(r.mutKar)} c={r.mutKar>=0?"text-emerald-600 font-bold":"text-red-600 font-bold"}/>
+            <Row l="ROI" v={"%"+r.mutROI} c="text-indigo-600 font-bold"/>
+          </div></Card>
+        </div>}
+
+        {/* RISK */}
+        {tab===4 && <Card title="Risk Matrisi"><table className="w-full text-xs"><thead><tr className="text-gray-500 border-b text-left"><th className="pb-2 pr-1">Taraf</th><th className="pb-2 pr-1">Risk</th><th className="pb-2 pr-1 text-center">Skor</th><th className="pb-2">Azaltma</th></tr></thead>
+          <tbody>{[
+            {w:"Malik",ri:"Daire kuculmesi",s:r.fark<0?20:r.fark<100?12:5,m:"KAKS teyit edin"},
+            {w:"Malik",ri:"Muteahhit iflasi",s:15,m:"Teminat mektubu isteyin"},
+            {w:"Malik",ri:"Teslim gecikmesi",s:12,m:"Cezai sartli sozlesme"},
+            {w:"Malik",ri:"Kalite dusuklugu",s:10,m:"Teknik sartname ekleyin"},
+            {w:"Malik",ri:"Malikler arasi anlasmazlik",s:+f.mevcutDaireSayisi>15?16:8,m:"2/3 cogunluk ile basvuru"},
+            {w:"Mut.",ri:"Maliyet artisi",s:16,m:"Sabit fiyatli sozlesme"},
+            {w:"Mut.",ri:"Satis fiyati dususu",s:12,m:"%15 marj ile hesapla"},
+            {w:"Mut.",ri:"Ruhsat gecikmesi",s:["Moda","Caferaga"].includes(f.mahalle)?15:8,m:"Sit alani kontrolu"},
+            {w:"Mut.",ri:"Zemin sorunu",s:["Fikirtepe","Hasanpasa"].includes(f.mahalle)?16:8,m:"Zemin etudu"},
+            {w:"Mut.",ri:"Malik davasi",s:10,m:"Noter onayli sozlesme"},
+          ].map(function(x,i){var c=x.s>=15?"red":x.s>=10?"yellow":"green";
+            return <tr key={i} className="border-b border-gray-50"><td className="py-1.5 pr-1"><Badge color={x.w==="Malik"?"blue":"yellow"}>{x.w}</Badge></td><td className="py-1.5 pr-1 text-gray-700">{x.ri}</td><td className="py-1.5 pr-1 text-center"><Badge color={c}>{x.s}</Badge></td><td className="py-1.5 text-gray-500">{x.m}</td></tr>})}</tbody></table></Card>}
+
+        {/* CHECKLIST */}
+        {tab===5 && <ChecklistComp/>}
+
+        {/* TIMELINE */}
+        {tab===6 && <TimelineComp f={f}/>}
+
+        {/* SORULAR */}
+        {tab===7 && <div className="space-y-3">
+          <Card title="Satin Almadan Once 15 Kritik Soru"><div className="space-y-1.5">
+            {["Tapu kaydinda ipotek, haciz veya serh var mi?","Musterek mulkiyet varsa tum hissedarlar razi mi?","Belediye emlak vergisi borcu var mi?","ISKI / IGDAS altyapi borcu var mi?","Mevcut yapida kacak kat veya ruhsatsiz alan var mi?","Parsel sit alani veya koruma bolgesinde mi?","Deprem zemin etudu yapildi mi?","Imar planinda terk orani ne?","Komsu parsellerle sinir uyusmazligi var mi?","Son 5 yilda imar degisikligi oldu mu?","Askidaki imar plani var mi?","CED gerekli mi?","Aktif kentsel donusum projesi var mi?","Mevcut kiracilar var mi?","Son satis ne zaman yapilmis?"].map(function(q,i){
+              return <div key={i} className="flex items-start gap-2 p-2 bg-gray-50 rounded-lg text-sm"><span className="text-indigo-600 font-bold text-xs mt-0.5">{i+1}.</span><span className="text-gray-700">{q}</span></div>
+            })}</div></Card>
+          <Card title="Gerekli Dokumanlar"><div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+            {[{d:"Tapu senedi",k:"Tapu"},{d:"Imar durum belgesi",k:"Belediye"},{d:"Kadastro krokisi",k:"Kadastro"},{d:"Yapi ruhsati + iskan",k:"Belediye"},{d:"Zemin etudu",k:"Muhendis"},{d:"Emlak vergisi yazisi",k:"Belediye"},{d:"ISKI borc yazisi",k:"ISKI"},{d:"Riskli yapi raporu",k:"Lisansli"},{d:"Kat malikleri karari",k:"Yonetici"},{d:"Muteahhit sicil kaydi",k:"Ticaret Od."}].map(function(item,i){
+              return <div key={i} className="flex items-center gap-2 p-2 bg-white rounded-lg border border-gray-100"><input type="checkbox" className="w-4 h-4 rounded"/><span className="flex-1 text-gray-700">{item.d}</span><Badge color="blue">{item.k}</Badge></div>
+            })}</div></Card>
+        </div>}
+
+        {/* KAYNAKLAR */}
+        {tab===8 && <Card title="Veri Kaynaklari"><div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+          <div><div className="font-semibold text-gray-700 mb-1">m2 Satis Fiyatlari</div><div className="space-y-1 text-gray-500">
+            <div className="flex items-start gap-1"><Badge color="green">OK</Badge>{"Emlakjet.com - Mart 2026 (7 mahalle)"}</div>
+            <div className="flex items-start gap-1"><Badge color="yellow">~</Badge>{"Diger mahalleler tahmin (ilce ort: 116.222 TL/m2)"}</div>
+            <div className="text-gray-400 mt-1">{"Secili: "+(MAH[f.mahalle]||{}).src+" - "+fmt((MAH[f.mahalle]||{}).m2||0)+"/m2"}</div>
+          </div></div>
+          <div><div className="font-semibold text-gray-700 mb-1">Insaat Maliyetleri</div><div className="space-y-1 text-gray-500">
+            <div className="flex items-start gap-1"><Badge color="green">OK</Badge>{"Kaba: 8.500-14.500 TL/m2 (2026)"}</div>
+            <div className="flex items-start gap-1"><Badge color="green">OK</Badge>{"Anahtar teslim: 19-34K TL/m2"}</div>
+          </div></div>
+          <div><div className="font-semibold text-gray-700 mb-1">Imar</div><div className="space-y-1 text-gray-500">
+            <div className="flex items-start gap-1"><Badge color="blue">i</Badge>{"Kadikoy genel KAKS: 2.07"}</div>
+            <div className="flex items-start gap-1"><Badge color="red">!</Badge>{"Parsel bazli: webgis.kadikoy.bel.tr"}</div>
+          </div></div>
+          <div><div className="font-semibold text-gray-700 mb-1">Notlar</div><div className="space-y-1 text-gray-500">
+            <div>{"Net alan = Brut x 0.80"}</div><div>{"Eski bina degeri = Yeni m2 x 0.55"}</div>
+            <div>{"Terk orani dahil degil"}</div><div>{"KDV, tapu harci haric"}</div>
+          </div></div>
+        </div></Card>}
+
+        <div className="mt-3 text-center text-xs text-gray-400 pb-3">{"Tahmini hesaplamalar - profesyonel danismanlik yerine gecmez. Mart 2026"}</div>
+      </div>
+    </div>
+  );
+}
+
+function ChecklistComp(){
+  var [ph,setPh]=useState("karar");
+  var phases={
+    karar:{l:"Karar",items:[{t:"Kat malikleri toplantisi",w:"Yonetici"},{t:"2/3 cogunluk karari (noter)",w:"Avukat"},{t:"Riskli yapi tespit basvurusu",w:"Malik"},{t:"Risk raporu al",w:"Muhendis"},{t:"6306 kapsam teyidi",w:"Avukat"},{t:"Imar durumu al",w:"Belediye"},{t:"Tapu kontrolu",w:"Avukat"}]},
+    muteahhit:{l:"Muteahhit",items:[{t:"3 muteahhitten teklif al",w:"Malik"},{t:"Referans incele",w:"Malik"},{t:"SGK/vergi borc sorgula",w:"Avukat"},{t:"Ticaret sicil kontrol",w:"Avukat"},{t:"Kat karsiligi muzakeresi",w:"Avukat"},{t:"Kira guvencesi iste",w:"Avukat"},{t:"Teminat mektubu al",w:"Banka"},{t:"Cezai sart ekle",w:"Avukat"},{t:"Teknik sartname ekle",w:"Mimar"},{t:"Noter sozlesme",w:"Noter"}]},
+    insaat:{l:"Insaat",items:[{t:"Tahliye baslat",w:"Yonetici"},{t:"Yikim ruhsati",w:"Belediye"},{t:"Yapi denetim sozlesmesi",w:"Y.Denetim"},{t:"Kaba insaat takibi",w:"Muteahhit"},{t:"Aylik raporlar",w:"Malik"},{t:"Hakedis kontrolu",w:"Mali Mus."}]},
+    teslim:{l:"Teslim",items:[{t:"Iskan belgesi",w:"Belediye"},{t:"Kat mulkiyeti tapusu",w:"Tapu"},{t:"Teslim tutanagi",w:"Malik"},{t:"Garanti takibi (5 yil)",w:"Malik"},{t:"Yonetim plani",w:"Yonetici"}]}
+  };
+  return <Card title="Checklist">
+    <div className="flex gap-1 mb-3 flex-wrap">{Object.entries(phases).map(function(e){return <button key={e[0]} onClick={function(){setPh(e[0])}} className={"px-3 py-1.5 rounded-lg text-xs font-medium "+(ph===e[0]?"bg-indigo-600 text-white":"bg-gray-100 text-gray-600")}>{e[1].l}</button>})}</div>
+    <div className="space-y-1.5">{phases[ph].items.map(function(item,i){return <div key={i} className="flex items-center gap-2 p-2 bg-gray-50 rounded-lg text-sm"><input type="checkbox" className="w-4 h-4 rounded"/><span className="flex-1 text-gray-700">{item.t}</span><Badge color="blue">{item.w}</Badge></div>})}</div>
+  </Card>;
+}
+
+function TimelineComp({f}){
+  var steps=[
+    {n:"Kat malikleri karari",d:2,c:"#6366f1"},
+    {n:"Riskli yapi tespiti",d:1,c:"#8b5cf6"},
+    {n:"Muteahhit secimi",d:3,c:"#a855f7"},
+    {n:"Tahliye ve yikim",d:3,c:"#ef4444"},
+    {n:"Proje ve ruhsat",d:4+(["Moda","Caferaga"].includes(f.mahalle)?2:0),c:"#f59e0b"},
+    {n:"Kaba insaat",d:Math.max(8,Math.round(+f.yeniKatSayisi*1.5)),c:"#10b981"},
+    {n:"Ince isler",d:Math.max(5,+f.yeniKatSayisi),c:"#06b6d4"},
+    {n:"Iskan ve tapu",d:3,c:"#ec4899"}
+  ];
+  var tot=steps.reduce(function(a,b){return a+b.d},0);
+  return <Card title="Timeline">
+    <div className="space-y-2">{steps.map(function(s,i){
+      var cum=steps.slice(0,i).reduce(function(a,b){return a+b.d},0);
+      return <div key={i} className="flex items-center gap-2">
+        <span className="w-7 h-7 rounded-full flex items-center justify-center text-white text-xs font-bold" style={{backgroundColor:s.c}}>{i+1}</span>
+        <div className="flex-1">
+          <div className="flex justify-between text-xs mb-0.5"><span className="font-medium text-gray-700">{s.n}</span><span className="text-gray-400">{"Ay "+(cum+1)+"-"+(cum+s.d)+" ("+s.d+" ay)"}</span></div>
+          <div className="w-full bg-gray-100 rounded-full h-4 relative overflow-hidden"><div className="absolute h-full rounded-full" style={{left:(cum/tot*100)+"%",width:(s.d/tot*100)+"%",backgroundColor:s.c,opacity:0.8}}/></div>
+        </div>
+      </div>
+    })}</div>
+    <div className="mt-3 p-3 bg-amber-50 rounded-lg border border-amber-200 text-xs text-amber-800">{"Toplam: "+tot+" ay - En kotu senaryo: +"+"8 ay gecikme"}</div>
+  </Card>;
+}
+
+ReactDOM.render(<App/>, document.getElementById("root"));
+</script>
+</body>
+</html>
